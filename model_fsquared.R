@@ -164,8 +164,8 @@ sdevs <- shortcut_devs(om, SSBcv=bcv_sa, Fcv=fcv_sa, Fphi=fphi_sa)
 arule <- mpCtrl(
 
   # (est)imation method: shortcut.sa + SSB deviances
-  est = mseCtrl(method=shortcut.sa,
-    args=list(SSBdevs=sdevs$SSB)),
+  est = mseCtrl(method=shortcut.sa_stf,
+    args=list(SSBdevs=sdevs$SSB, recyrs=recyrs_mp)),
 
   # hcr: hockeystick (fbar ~ ssb | lim, trigger, target, min)
   hcr = mseCtrl(method=hockeystick.hcr,

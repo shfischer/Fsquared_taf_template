@@ -415,3 +415,101 @@ fsq_tune <- function(om, control, args, range, years, prob = 0.05,
     eps = 0.5 / n, ...)
 }
 # }}}
+
+
+# adapted shortcut.sa to include STF ####
+# code from FLR package msemodules
+# https://github.com/flr/msemodules/blob/78e91ec6961962ef88b045f6d84fa0983cf4d2bf/R/sa.R#L111-L133#
+# some elements copied from tac.is from
+# https://github.com/flr/mse/blob/7e7ad4cf717706b738f236a1ddb1dfdbf2fc1285/R/is.R#L54-L187
+
+shortcut.sa_stf <- function(stk, idx, metric="ssb", SSBdevs=met %=% 1, 
+                            devs=SSBdevs,
+                            args, tracking, 
+                            recyrs, fsqyrs = 1,
+                            ...) {
+  
+  # DIMS
+  FLCore::spread(args)
+  
+  # SUBSET oem stock
+  stk <- window(stk, end=dy)
+  
+  # extend stock for STF to get SSB at beginning of advice year
+  # code extracted (and modified from from tac.is)
+  fut <- fwdWindow(stk, end=dy + data_lag + management_lag, nsq=nsqy)
+  
+  # PARSE recyrs if numeric
+  id <- dimnames(stk)$year
+  
+  # COERCE to list
+  if(!is.list(recyrs)) {
+    recyrs <- list(recyrs)
+  }
+  
+  # PARSE list
+  for(i in recyrs) {
+    #
+    if(is(i, 'character')) {
+      id <- id[!id %in% i]
+    } else if(all(i < 0)) {
+      if(length(i) == 1)
+        id <- rev(rev(id)[-seq(abs(i))])
+      else
+        id <- rev(rev(id)[i])
+    } else if(all(i > 0)) {
+      id <- rev(rev(id)[seq(abs(i))])
+    }
+  }
+  
+  # SET years to use
+  recyrs <- id
+  
+  # CHECK recyrs
+  if(!all(recyrs %in% dimnames(stk)$year)) {
+    stop("'recyrs' cannot be found in input stk")
+  }
+  
+  # TODO: OTHER rec options
+  
+  # SET GM recruitment from past
+  gmnrec <- exp(yearMeans(log(unitSums(rec(stk))[, recyrs])))
+  
+  # SETUP SRR
+  srr <- predictModel(model=rec~a, params=FLPar(a=gmnrec))
+  
+  # SET F for intermediate year, mean dy - fsqyrs
+  fsq <- yearMeans(unitMeans(fbar(stk)[, ac(seq(dy - fsqyrs + 1, dy))]))
+  
+  # CONSTRUCT fwd control
+  ctrl_yrs <- seq(ay, length.out = management_lag + 1)
+  ctrl_its_n <- dim(stk)[6] 
+  fctrl <- fwdControl(
+    list(year = ctrl_yrs, 
+         quant = "fbar", 
+         value = rep(c(fsq), each = length(ctrl_yrs))))
+  
+  # RUN STF fwd
+  fut <- fwd(fut, sr=srr, control=fctrl)
+  
+  # COMPUTE 'metric'
+  met <- unitSums(do.call(metric, c(list(fut), list(...))))
+  
+  # CREATE ind from metric and deviances
+  #ind <- FLQuants(met * window(devs, start=y0, end=max(ctrl_yrs)))
+  ind <- window(met, start = y0, end = max(ctrl_yrs)) *
+    window(devs, start = y0, end = max(ctrl_yrs))
+  # ugly hack to change year dimension because mse package expects dy
+  # and will fail later if other year provided
+  ind <- met[, ac(dy)] %=% ind[, ac(max(ctrl_yrs))]
+  ind <- FLQuants(ind)
+  
+  # NAME as metric
+  names(ind) <- metric
+  
+  # TRACK 'convergence'
+  track(tracking, "conv.est", year=ay, biol=stock) <- 1
+  
+  list(stk=stk, ind=ind, tracking=tracking)
+}
+
